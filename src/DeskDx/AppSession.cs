@@ -627,6 +627,11 @@ public sealed class AppSession : IDisposable
     /// main window carries no content. Best effort: the session keeps the window it already has when
     /// the ranking finds nothing better, so single-window applications are unaffected.
     /// </summary>
+    /// <remarks>
+    /// An expected <see cref="AppSessionOptions.MainWindowTitle"/> ends the search: the window that
+    /// title names is the session's main window regardless of how many descendants the window Win32
+    /// reported first has. The descendant comparison only decides when the session has to guess.
+    /// </remarks>
     private void EnsureRichestMainWindow(TimeSpan timeout)
     {
         var current = _mainWindow;
@@ -641,6 +646,13 @@ public sealed class AppSession : IDisposable
         try
         {
             UseMainWindow(timeout);
+
+            // The caller named the window: keep it even when the window Win32 reported first is
+            // the larger tree (a splash screen or the main form next to a smaller titled window).
+            if (!string.IsNullOrWhiteSpace(_options.MainWindowTitle))
+            {
+                return;
+            }
 
             var chosenCount = _mainWindow is null ? 0 : CountDescendants(_mainWindow);
 

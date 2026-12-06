@@ -79,7 +79,9 @@ internal static class McpHost
                 OptionalString(arguments, "args"),
                 OptionalInt(arguments, "startupTimeoutMs"),
                 OptionalString(arguments, "expectWindowTitle")),
-            "ui_attach" => tools.Attach(RequiredString(arguments, "processName")),
+            "ui_attach" => tools.Attach(
+                RequiredString(arguments, "processName"),
+                OptionalString(arguments, "expectWindowTitle")),
             "ui_dispose" => tools.Dispose(RequireSessionId(arguments)),
 
             // Observation

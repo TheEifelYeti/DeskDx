@@ -52,4 +52,15 @@ public sealed class UiaSnapshotOptions
     /// identical captures may never occur.
     /// </remarks>
     public bool Settle { get; init; } = true;
+
+    /// <summary>
+    /// Write the baseline instead of comparing against it (only used by
+    /// <see cref="Locator.ToMatchUiaSnapshot"/>). Default: compare.
+    /// </summary>
+    /// <remarks>
+    /// This is the per-call form of update mode. It replaces reaching for the process-wide
+    /// <c>DESKDX_SNAPSHOT_UPDATE</c> variable, which a second session of the same process would
+    /// also see — and then overwrite a baseline it only meant to compare.
+    /// </remarks>
+    public bool UpdateBaseline { get; init; }
 }

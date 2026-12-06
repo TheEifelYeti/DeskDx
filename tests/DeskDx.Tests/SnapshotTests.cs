@@ -348,6 +348,28 @@ public sealed class SnapshotTests
         File.Delete(SnapshotStore.MismatchDiffPath(baselineName));
     }
 
+    // ── Extra: update mode is a per-call argument ────────────────────────────
+    [Fact]
+    public void Extra_UpdateBaselineFlag_WritesTheBaselineWithoutTheEnvironmentVariable()
+    {
+        Assert.NotEqual("1", Environment.GetEnvironmentVariable(SnapshotStore.UpdateEnvironmentVariable));
+
+        using var session = Start();
+        var baselineName = "flag-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            session.GetByName("DeskDx TestTarget").ToMatchUiaSnapshot(
+                baselineName,
+                new UiaSnapshotOptions { UpdateBaseline = true, ExcludeIds = VolatileControls });
+
+            Assert.True(File.Exists(SnapshotStore.BaselinePath(baselineName)), "the flag must write the baseline");
+        }
+        finally
+        {
+            File.Delete(SnapshotStore.BaselinePath(baselineName));
+        }
+    }
+
     // ── Extra: the committed main-form baseline ──────────────────────────────
     [Fact]
     public void Extra_CommittedMainFormBaseline_Matches()

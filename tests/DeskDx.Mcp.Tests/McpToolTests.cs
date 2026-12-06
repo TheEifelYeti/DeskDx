@@ -92,6 +92,40 @@ public sealed class McpToolTests
         }
     }
 
+    // ── M1b: attach with an expected title ───────────────────────────────────
+    [Fact]
+    public void M1b_Attach_WithExpectedTitle_ScopesTheSessionToThatWindow()
+    {
+        var (tools, sessionId) = Launch();
+        try
+        {
+            var opened = tools.Invoke(sessionId, "automationId=\"btnNewForm\"");
+            Assert.False(opened.IsError, opened.Text);
+            var status = tools.Expect(sessionId, "automationId=\"lblStatus\"", "hasText", "Zweitfenster offen", 5000);
+            Assert.False(status.IsError, status.Text);
+
+            // The second window is the smaller tree; the expected title still selects it.
+            var attach = tools.Attach(TestTargetFixture.PrivateImageName, expectWindowTitle: "Zweitfenster");
+            try
+            {
+                Assert.False(attach.IsError, attach.Text);
+                Assert.Contains("mainWindow: \"Zweitfenster\"", attach.Text, StringComparison.Ordinal);
+
+                var snapshot = tools.Snapshot(LineValue(attach.Text, "sessionId:")!);
+                Assert.False(snapshot.IsError, snapshot.Text);
+                Assert.Contains("Nicht-modales Zweitfenster", snapshot.Text, StringComparison.Ordinal);
+            }
+            finally
+            {
+                tools.Dispose(LineValue(attach.Text, "sessionId:")!);
+            }
+        }
+        finally
+        {
+            tools.Dispose(sessionId);
+        }
+    }
+
     // ── M2: gate-checked click ────────────────────────────────────────────────
     [Fact]
     public void M2_Click_OnSaveButton_Executes()
@@ -180,6 +214,33 @@ public sealed class McpToolTests
         finally
         {
             tools.Dispose(sessionId);
+        }
+    }
+
+    // ── M5b: update is a per-call argument, not a process-wide switch ─────────
+    [Fact]
+    public void M5b_MatchSnapshot_Update_WritesTheBaselineWithoutTheEnvironmentVariable()
+    {
+        var baselineName = "mcp-update-" + Guid.NewGuid().ToString("N");
+        var (tools, sessionId) = Launch();
+        try
+        {
+            Assert.NotEqual("1", Environment.GetEnvironmentVariable(SnapshotStore.UpdateEnvironmentVariable));
+
+            var written = tools.MatchSnapshot(sessionId, null, baselineName, update: true, excludeIds: BaselineExcludes);
+            Assert.False(written.IsError, written.Text);
+            Assert.Contains("baseline written", written.Text, StringComparison.Ordinal);
+            Assert.True(File.Exists(SnapshotStore.BaselinePath(baselineName)), "update must write the baseline");
+
+            // The same call without update compares; it never writes.
+            var compared = tools.MatchSnapshot(sessionId, null, baselineName, excludeIds: BaselineExcludes);
+            Assert.False(compared.IsError, compared.Text);
+            Assert.DoesNotContain("baseline written", compared.Text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            tools.Dispose(sessionId);
+            File.Delete(SnapshotStore.BaselinePath(baselineName));
         }
     }
 

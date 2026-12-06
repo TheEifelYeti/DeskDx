@@ -23,9 +23,6 @@ namespace DeskDx.Mcp;
 /// </remarks>
 public sealed class DeskDxTools
 {
-    /// <summary>Environment variable that switches snapshot matching into baseline-update mode.</summary>
-    public const string UpdateEnvironmentVariable = "DESKDX_SNAPSHOT_UPDATE";
-
     /// <summary>Environment variable that sets where baselines are read from and written.</summary>
     public const string SnapshotDirectoryEnvironmentVariable = "DESKDX_MCP_SNAPSHOT_DIR";
 
@@ -114,7 +111,11 @@ public sealed class DeskDxTools
 
     /// <summary>Attaches to an already running process instead of starting one.</summary>
     /// <param name="processName">Image name or executable, e.g. <c>MyApp</c> or <c>MyApp.exe</c>.</param>
-    public ToolOutcome Attach(string processName)
+    /// <param name="expectWindowTitle">
+    /// Expected main-window title (substring, case-insensitive). When set, that window is the
+    /// session's main window even when the process owns a larger top-level window — the VB6/MDI case.
+    /// </param>
+    public ToolOutcome Attach(string processName, string? expectWindowTitle = null)
     {
         if (string.IsNullOrWhiteSpace(processName))
         {
@@ -123,7 +124,7 @@ public sealed class DeskDxTools
 
         try
         {
-            var session = _attach(processName, null, NewOptions(expectWindowTitle: null));
+            var session = _attach(processName, null, NewOptions(expectWindowTitle));
             return ToolOutcome.Ok(DescribeSession(session, _registry.Register(session)));
         }
         catch (DeskDxTimeoutError error)
@@ -224,14 +225,14 @@ public sealed class DeskDxTools
                     ? session.GetByName(RequireMainWindowName(session))
                     : LocatorString.Build(session, locator);
 
-                using var updateScope = update is true
-                    ? new EnvironmentOverride(UpdateEnvironmentVariable, "1")
-                    : null;
-
+                // The update request travels as an argument, not as a process-wide environment
+                // variable: another session comparing a baseline at the same time must never run
+                // in update mode and overwrite the file it only meant to read.
                 target.ToMatchUiaSnapshot(baselineName, new UiaSnapshotOptions
                 {
                     Timeout = session.DefaultTimeout,
                     ExcludeIds = excludeIds ?? [],
+                    UpdateBaseline = update is true,
                 });
 
                 return ToolOutcome.Ok(
@@ -599,22 +600,6 @@ public sealed class DeskDxTools
         string processName,
         TimeSpan? attachTimeout,
         AppSessionOptions? options);
-
-    /// <summary>Restores an environment variable when the scope ends.</summary>
-    private sealed class EnvironmentOverride : IDisposable
-    {
-        private readonly string _name;
-        private readonly string? _previous;
-
-        public EnvironmentOverride(string name, string value)
-        {
-            _name = name;
-            _previous = Environment.GetEnvironmentVariable(name);
-            Environment.SetEnvironmentVariable(name, value);
-        }
-
-        public void Dispose() => Environment.SetEnvironmentVariable(_name, _previous);
-    }
 }
 
 /// <summary>

@@ -151,9 +151,11 @@ public sealed class Locator
     /// polling until they match or the timeout elapses.
     /// </summary>
     /// <remarks>
-    /// A missing baseline fails with a hint; it is only created when <c>DESKDX_SNAPSHOT_UPDATE=1</c> is
-    /// set. A mismatch writes <c>.actual.txt</c> and <c>.diff</c> into
-    /// <c>snapshots/__mismatches__/</c> and throws a <see cref="DeskDxExpectError"/> carrying the diff.
+    /// A missing baseline fails with a hint; it is only created when
+    /// <see cref="UiaSnapshotOptions.UpdateBaseline"/> is set (the MCP server's <c>update</c>
+    /// argument) or <c>DESKDX_SNAPSHOT_UPDATE=1</c> is set in the environment. A mismatch writes
+    /// <c>.actual.txt</c> and <c>.diff</c> into <c>snapshots/__mismatches__/</c> and throws a
+    /// <see cref="DeskDxExpectError"/> carrying the diff.
     /// </remarks>
     public void ToMatchUiaSnapshot(string baselineName, UiaSnapshotOptions? options = null)
     {
@@ -168,7 +170,11 @@ public sealed class Locator
         try
         {
             // Update mode writes the baseline and passes — never a silent create without the flag.
-            if (SnapshotStore.IsUpdateMode)
+            // The flag is per call; the environment variable only remains as the fallback for
+            // callers that cannot pass options (a test run, a shell). A process-wide variable must
+            // never decide what one session writes: another session's comparison would run in
+            // update mode and overwrite its own baseline.
+            if (SnapshotStore.IsUpdateMode(effectiveOptions.UpdateBaseline))
             {
                 SnapshotStore.WriteBaseline(baselineName, SnapshotText(effectiveOptions));
                 return;
@@ -189,7 +195,7 @@ public sealed class Locator
                     effectiveTimeout,
                     [
                         $"baseline missing: {SnapshotStore.BaselinePath(baselineName)}"
-                        + $" — set {SnapshotStore.UpdateEnvironmentVariable}=1 to create",
+                        + $" — pass update=true (UiaSnapshotOptions.UpdateBaseline) or set {SnapshotStore.UpdateEnvironmentVariable}=1 to create",
                         $"actual:   {SnapshotStore.MismatchActualPath(baselineName)}",
                     ],
                     $"\"{baselineName}\"");

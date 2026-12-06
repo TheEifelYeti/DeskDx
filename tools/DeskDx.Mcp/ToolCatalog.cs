@@ -42,10 +42,15 @@ public static class ToolCatalog
         Lifecycle(
             "ui_attach",
             "Attach to an already running process instead of starting a new one. The process is never "
-            + "killed by the session.",
+            + "killed by the session. Pass expectWindowTitle when the process owns several top-level "
+            + "windows, so the session scopes to that window instead of guessing.",
             new Dictionary<string, JsonSchemaProperty>
             {
                 ["processName"] = Prop("string", "Image name or executable, e.g. MyApp or MyApp.exe."),
+                ["expectWindowTitle"] = Prop(
+                    "string",
+                    "Expected main-window title (substring, case-insensitive). That window becomes the "
+                    + "session's main window even when the process owns a larger one."),
             },
             ["processName"]),
 
