@@ -122,29 +122,75 @@ public sealed class AppSession : IDisposable
 
         trace.InternalLog($"launched {exePath} (pid {app.ProcessId})");
 
-        var window = WaitForMainWindow(app, automation, Remaining(stopwatch, timeout), effectiveOptions.CancellationToken);
 
-        if (window is null && app.HasExited)
+        AppSession? session = null;
+
+        try
         {
-            // App-execution alias (e.g. the Notepad store app on Windows 11): the started process
-            // is a stub that immediately hands off to the real application and exits. Adopt the new
-            // process with the same image name once it owns a main window.
-            var forkedOwner = WaitForNewWindowedProcess(
-                processName, preexistingProcessIds, Remaining(stopwatch, timeout), effectiveOptions.CancellationToken);
-            if (forkedOwner is not null)
+            var window = WaitForMainWindow(app, automation, Remaining(stopwatch, timeout), effectiveOptions.CancellationToken);
+
+            if (window is null && app.HasExited)
             {
-                trace.InternalLog($"launched process handed off to {processName} (pid {forkedOwner.Id})");
-                app.Dispose();
-                app = Application.Attach(forkedOwner);
-                window = WaitForMainWindow(app, automation, Remaining(stopwatch, timeout), effectiveOptions.CancellationToken);
+                // App-execution alias (e.g. the Notepad store app on Windows 11): the started process
+                // is a stub that immediately hands off to the real application and exits. Adopt the new
+                // process with the same image name once it owns a main window.
+                var forkedOwner = WaitForNewWindowedProcess(
+                    processName, preexistingProcessIds, Remaining(stopwatch, timeout), effectiveOptions.CancellationToken);
+                if (forkedOwner is not null)
+                {
+                    trace.InternalLog($"launched process handed off to {processName} (pid {forkedOwner.Id})");
+                    app.Dispose();
+                    app = Application.Attach(forkedOwner);
+                    window = WaitForMainWindow(app, automation, Remaining(stopwatch, timeout), effectiveOptions.CancellationToken);
+                }
             }
-        }
 
-        if (window is null)
-        {
+            if (window is null)
+            {
+                trace.InternalPhase(
+                    $"waiting for main window of {exePath} (timeout {timeout.TotalMilliseconds:0}ms)",
+                    new[] { "no main window found" });
+                trace.InternalPhase("session ended (exit n/a)", Array.Empty<string>());
+                try
+                {
+                    automation.Dispose();
+                }
+                finally
+                {
+                    if (!app.HasExited)
+                    {
+                        app.Kill();
+                    }
+
+                    app.Dispose();
+                    trace.Close();
+                }
+
+                throw new DeskDxTimeoutError($"launch {exePath}", timeout, trace.ToCallLog());
+            }
+
             trace.InternalPhase(
                 $"waiting for main window of {exePath} (timeout {timeout.TotalMilliseconds:0}ms)",
-                new[] { "no main window found" });
+                new[] { $"main window found: \"{window.Name}\"" });
+            session = new AppSession(app, automation, trace, effectiveOptions, ownsProcess: true)
+            {
+                _mainWindow = window,
+            };
+
+            // The window above came from MainWindowHandle. For applications whose process owns several
+            // top-level windows that heuristic can pick a container without any content, which would scope
+            // every locator to an empty tree — so the session re-evaluates once the UI is up.
+            session.EnsureRichestMainWindow(Remaining(stopwatch, timeout));
+            session.StartDialogWatcher();
+            return session;
+        }
+        catch (OperationCanceledException) when (session is null)
+        {
+            // The caller ended the wait after the process had started. No session exists that
+            // could end it later, so the process is terminated here, as on the timeout path.
+            trace.InternalPhase(
+                $"launching {exePath} (timeout {timeout.TotalMilliseconds:0}ms)",
+                new[] { "launch cancelled by the caller" });
             trace.InternalPhase("session ended (exit n/a)", Array.Empty<string>());
             try
             {
@@ -161,23 +207,17 @@ public sealed class AppSession : IDisposable
                 trace.Close();
             }
 
-            throw new DeskDxTimeoutError($"launch {exePath}", timeout, trace.ToCallLog());
+            throw;
         }
-
-        trace.InternalPhase(
-            $"waiting for main window of {exePath} (timeout {timeout.TotalMilliseconds:0}ms)",
-            new[] { $"main window found: \"{window.Name}\"" });
-        var session = new AppSession(app, automation, trace, effectiveOptions, ownsProcess: true)
+        catch (Exception) when (session is not null)
         {
-            _mainWindow = window,
-        };
-
-        // The window above came from MainWindowHandle. For applications whose process owns several
-        // top-level windows that heuristic can pick a container without any content, which would scope
-        // every locator to an empty tree — so the session re-evaluates once the UI is up.
-        session.EnsureRichestMainWindow(Remaining(stopwatch, timeout));
-        session.StartDialogWatcher();
-        return session;
+            // The launch failed after the session object existed — a cancelled wait, or an
+            // expected window title that never appeared. Nobody receives the session, so it is
+            // disposed here, which also ends the process it started.
+            trace.InternalLog("launch abandoned before the session was returned; ending it");
+            session.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -224,18 +264,45 @@ public sealed class AppSession : IDisposable
         }
 
         trace.InternalLog($"attached {name} (pid {process.Id})");
-        var app = Application.Attach(process);
-        var window = WaitForMainWindow(app, automation, Remaining(stopwatch, timeout), effectiveOptions.CancellationToken);
-        trace.InternalPhase(
-            $"waiting for main window of {name} (timeout {timeout.TotalMilliseconds:0}ms)",
-            new[] { window is null ? "no main window found" : $"main window found: \"{window.Name}\"" });
-        var session = new AppSession(app, automation, trace, effectiveOptions, ownsProcess: false)
+
+        AppSession? session = null;
+
+        try
         {
-            _mainWindow = window,
-        };
-        session.EnsureRichestMainWindow(Remaining(stopwatch, timeout));
-        session.StartDialogWatcher();
-        return session;
+            var app = Application.Attach(process);
+            var window = WaitForMainWindow(app, automation, Remaining(stopwatch, timeout), effectiveOptions.CancellationToken);
+            trace.InternalPhase(
+                $"waiting for main window of {name} (timeout {timeout.TotalMilliseconds:0}ms)",
+                new[] { window is null ? "no main window found" : $"main window found: \"{window.Name}\"" });
+            session = new AppSession(app, automation, trace, effectiveOptions, ownsProcess: false)
+            {
+                _mainWindow = window,
+            };
+            session.EnsureRichestMainWindow(Remaining(stopwatch, timeout));
+            session.StartDialogWatcher();
+            return session;
+        }
+        catch (OperationCanceledException) when (session is null)
+        {
+            // Nothing was started here, but the automation and the trace are open: close them so
+            // a cancelled attach leaves no resources behind.
+            trace.InternalPhase(
+                $"attaching to process \"{name}\" (timeout {timeout.TotalMilliseconds:0}ms)",
+                new[] { "attach cancelled by the caller" });
+            trace.InternalPhase("session ended (exit n/a)", Array.Empty<string>());
+            automation.Dispose();
+            trace.Close();
+
+            throw;
+        }
+        catch (Exception) when (session is not null)
+        {
+            // The attach failed after the session object existed (an expected window title that
+            // never appeared): nobody receives the session, so its resources are released here.
+            trace.InternalLog("attach abandoned before the session was returned; releasing it");
+            session.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Raw access to the underlying application (escape hatch).</summary>
@@ -697,7 +764,14 @@ public sealed class AppSession : IDisposable
         }
         catch (DeskDxTimeoutError)
         {
-            // No better window appeared; the previously resolved window stays in place.
+            // No better window appeared and the session has to guess: the previously resolved
+            // window stays in place. With an expected title there is nothing to fall back to —
+            // the caller named the window, so the wait fails instead of scoping to another one.
+            if (!string.IsNullOrWhiteSpace(_options.MainWindowTitle))
+            {
+                throw;
+            }
+
             _mainWindow = current ?? _mainWindow;
         }
     }
@@ -751,8 +825,11 @@ public sealed class AppSession : IDisposable
                 Polling.Delay(PollInterval, cancellationToken);
             }
 
+            var expectedTitle = _options.MainWindowTitle;
             throw new DeskDxTimeoutError(
-                $"main window of pid {_app.ProcessId}",
+                string.IsNullOrWhiteSpace(expectedTitle)
+                    ? $"main window of pid {_app.ProcessId}"
+                    : $"main window \"{expectedTitle}\" of pid {_app.ProcessId}",
                 effectiveTimeout,
                 _trace.ToCallLog());
         }

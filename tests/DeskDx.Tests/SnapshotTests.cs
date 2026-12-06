@@ -370,6 +370,41 @@ public sealed class SnapshotTests
         }
     }
 
+    // ── Extra: an explicit "no update" beats the environment fallback ────────
+    [Fact]
+    public void Extra_ExplicitNoUpdate_WinsOverTheEnvironmentFallback()
+    {
+        using var session = Start();
+        var baselineName = "keep-" + Guid.NewGuid().ToString("N");
+        SnapshotStore.WriteBaseline(baselineName, "stale content\n");
+
+        var previous = Environment.GetEnvironmentVariable(SnapshotStore.UpdateEnvironmentVariable);
+        Environment.SetEnvironmentVariable(SnapshotStore.UpdateEnvironmentVariable, "1");
+        try
+        {
+            // The fallback says update; the call says compare. The stale baseline must survive and the
+            // mismatch must be reported.
+            var error = Assert.Throws<DeskDxExpectError>(() => session.GetByName("DeskDx TestTarget").ToMatchUiaSnapshot(
+                baselineName,
+                new UiaSnapshotOptions
+                {
+                    UpdateBaseline = false,
+                    Timeout = TimeSpan.FromMilliseconds(500),
+                    ExcludeIds = VolatileControls,
+                }));
+
+            Assert.Contains("baseline:", error.Message, StringComparison.Ordinal);
+            Assert.Equal("stale content\n", File.ReadAllText(SnapshotStore.BaselinePath(baselineName)));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(SnapshotStore.UpdateEnvironmentVariable, previous);
+            File.Delete(SnapshotStore.BaselinePath(baselineName));
+            File.Delete(SnapshotStore.MismatchActualPath(baselineName));
+            File.Delete(SnapshotStore.MismatchDiffPath(baselineName));
+        }
+    }
+
     // ── Extra: the committed main-form baseline ──────────────────────────────
     [Fact]
     public void Extra_CommittedMainFormBaseline_Matches()

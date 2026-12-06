@@ -32,14 +32,15 @@ internal static class SnapshotStore
     internal static string BaseDirectory { get; set; } = Environment.CurrentDirectory;
 
     /// <summary>
-    /// True when baselines are to be written instead of compared: the caller asked for it, or the
-    /// process-wide fallback variable is set. The request is an argument on purpose — an environment
-    /// variable is shared by every session of the process and would turn another session's
-    /// comparison into an overwrite.
+    /// True when baselines are to be written instead of compared. An explicit request —
+    /// <c>true</c> or <c>false</c> — decides alone; only when the caller made none (<c>null</c>)
+    /// does the process-wide fallback variable apply. The request is an argument on purpose: an
+    /// environment variable is shared by every session of the process and would turn another
+    /// session's comparison into an overwrite.
     /// </summary>
-    internal static bool IsUpdateMode(bool requested = false)
+    internal static bool IsUpdateMode(bool? requested = null)
         => requested
-           || string.Equals(
+           ?? string.Equals(
                 Environment.GetEnvironmentVariable(UpdateEnvironmentVariable),
                 "1",
                 StringComparison.Ordinal);

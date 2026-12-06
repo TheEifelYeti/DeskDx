@@ -57,4 +57,26 @@ public sealed class MainWindowSelectionTests
         Assert.Equal(SecondWindowTitle, attached.MainWindow?.Name);
         Assert.NotNull(attached.GetByName("Nicht-modales Zweitfenster").Resolve(TimeSpan.FromSeconds(1)));
     }
+
+    /// <summary>
+    /// An expected title that never appears is a failure, not a guess: the session must not be
+    /// scoped to whatever window Win32 reported first.
+    /// </summary>
+    [Fact]
+    public void Launch_WithMissingExpectedTitle_FailsInsteadOfGuessing()
+    {
+        var error = Assert.Throws<DeskDxTimeoutError>(() => AppSession.Launch(
+            _fixture.ExecutablePath,
+            startupTimeout: TimeSpan.FromSeconds(2),
+            options: new AppSessionOptions
+            {
+                TraceDirectory = CreateTraceRoot(),
+                MainWindowTitle = "Erscheint-nie",
+            }));
+
+        Assert.Contains("Erscheint-nie", error.Message, StringComparison.Ordinal);
+
+        // The failed launch must not leave the started process behind.
+        TestTargetFixture.AssertNoProcessLeft("TestTarget");
+    }
 }

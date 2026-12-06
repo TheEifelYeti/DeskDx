@@ -209,7 +209,7 @@ public sealed class Locator
             var deadline = Deadline.Start(effectiveTimeout);
             while (true)
             {
-                actualText = SnapshotText(WithBudget(effectiveOptions, deadline.Remaining));
+                actualText = SnapshotText(WithBudget(effectiveOptions, deadline.Remaining), deadline);
                 if (string.Equals(actualText, baseline, StringComparison.Ordinal))
                 {
                     return;
@@ -257,23 +257,31 @@ public sealed class Locator
     /// a snapshot, and a possibly unstable snapshot is more useful than a timeout — but the retry is
     /// recorded so a report can show it happened.
     /// </remarks>
-    private string SnapshotText(UiaSnapshotOptions options)
+    private string SnapshotText(UiaSnapshotOptions options, Deadline? budget = null)
     {
         if (!options.Settle)
         {
-            return CaptureSnapshot(options);
+            return CaptureSnapshot(options, budget);
         }
 
         var settleTimeout = options.SettleTimeout ?? options.Timeout ?? _session.DefaultTimeout;
-        var stopwatch = Stopwatch.StartNew();
-        var previous = CaptureSnapshot(options);
+        var settle = Deadline.Start(settleTimeout);
+        var cancellationToken = _session.EffectiveCancellation;
+        var previous = CaptureSnapshot(options, budget);
         var attempts = 1;
 
-        while (stopwatch.Elapsed < settleTimeout)
+        while (!settle.Expired)
         {
-            Polling.Delay(options.SettleDelay, _session.EffectiveCancellation);
+            // Never wait past the budget: with less than one settle delay left, the wait is
+            // shortened and the check ends with the last capture instead of a further round.
+            var remaining = settle.Remaining;
+            Polling.Delay(remaining < options.SettleDelay ? remaining : options.SettleDelay, cancellationToken);
+            if (settle.Expired)
+            {
+                break;
+            }
 
-            var current = CaptureSnapshot(options);
+            var current = CaptureSnapshot(options, budget);
             attempts++;
 
             if (string.Equals(previous, current, StringComparison.Ordinal))
@@ -294,9 +302,12 @@ public sealed class Locator
         return previous;
     }
 
-    private string CaptureSnapshot(UiaSnapshotOptions options)
+    private string CaptureSnapshot(UiaSnapshotOptions options, Deadline? budget = null)
     {
-        var element = ResolveCore(PollInterval);
+        // The re-resolution before a capture shares the operation's budget: a chained locator
+        // must not start a fresh poll budget on every retry of a snapshot match.
+        var remaining = budget is { } deadline ? deadline.Remaining : PollInterval;
+        var element = ResolveCore(remaining > PollInterval ? remaining : PollInterval);
         return UiaSnapshotRenderer.Render(element, options);
     }
 

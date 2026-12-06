@@ -239,7 +239,7 @@ public sealed class DeskDxTools
                 {
                     Timeout = session.DefaultTimeout,
                     ExcludeIds = excludeIds ?? [],
-                    UpdateBaseline = update is true,
+                    UpdateBaseline = update,
                 });
 
                 return ToolOutcome.Ok(

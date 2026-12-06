@@ -55,12 +55,15 @@ public sealed class UiaSnapshotOptions
 
     /// <summary>
     /// Write the baseline instead of comparing against it (only used by
-    /// <see cref="Locator.ToMatchUiaSnapshot"/>). Default: compare.
+    /// <see cref="Locator.ToMatchUiaSnapshot"/>). <c>true</c> writes, <c>false</c> compares,
+    /// <c>null</c> (the default) leaves the decision to the <c>DESKDX_SNAPSHOT_UPDATE</c>
+    /// environment fallback.
     /// </summary>
     /// <remarks>
     /// This is the per-call form of update mode. It replaces reaching for the process-wide
     /// <c>DESKDX_SNAPSHOT_UPDATE</c> variable, which a second session of the same process would
-    /// also see — and then overwrite a baseline it only meant to compare.
+    /// also see — and then overwrite a baseline it only meant to compare. An explicit
+    /// <c>false</c> is therefore a decision too: it compares even where the fallback says update.
     /// </remarks>
-    public bool UpdateBaseline { get; init; }
+    public bool? UpdateBaseline { get; init; }
 }
