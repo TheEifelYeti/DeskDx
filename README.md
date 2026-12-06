@@ -186,7 +186,9 @@ tests/DeskDx.Tests/          engine acceptance tests (N, T, G, E, D, S)
 tests/DeskDx.Mcp.Tests/      MCP acceptance tests (M1–M8)
 ```
 
-Build and test:
+Build and test on Windows with the .NET 10 SDK (selected by `global.json`) and
+the .NET 8 Desktop Runtime. The solution uses `.slnx`; the projects still
+target `net8.0-windows`.
 
 ```
 dotnet build DeskDx.slnx -warnaserror
