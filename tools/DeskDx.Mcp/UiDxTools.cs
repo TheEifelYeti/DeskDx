@@ -250,17 +250,14 @@ public sealed class DeskDxTools
 
         return Run(sessionId, session =>
         {
-            var lines = session.Trace.ToCallLog();
+            // Only the requested tail is formatted; a long session costs the same as a short one.
+            var lines = session.Trace.ToCallLog(effectiveLastLines);
             if (lines.Count == 0)
             {
                 return ToolOutcome.Ok("(trace is empty)");
             }
 
-            var tail = lines.Count <= effectiveLastLines
-                ? lines
-                : lines.Skip(lines.Count - effectiveLastLines);
-
-            return ToolOutcome.Ok(string.Join('\n', tail).TrimEnd());
+            return ToolOutcome.Ok(string.Join('\n', lines).TrimEnd());
         });
     }
 

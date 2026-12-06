@@ -170,6 +170,25 @@ public sealed class LocatorTests
         }
     }
 
+    // ── T7b: a chain shares one budget instead of a timeout per level ────────
+    [Fact]
+    public void T7b_Chain_MissingParentFailsWithinTheCallersTimeout()
+    {
+        var (session, _) = Start();
+        using (session)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var error = Assert.Throws<DeskDxTimeoutError>(
+                () => session.GetByName("GibtEsNicht").GetByName("Speichern").Resolve(TimeSpan.FromMilliseconds(200)));
+            stopwatch.Stop();
+
+            // Before the shared deadline the parent polled for the session default (5 s), so the
+            // call took a multiple of the 200 ms it asked for.
+            Assert.InRange(stopwatch.ElapsedMilliseconds, 150, 3000);
+            Assert.Contains("Timeout 200ms exceeded", error.Message, StringComparison.Ordinal);
+        }
+    }
+
     // ── T8: two phases are both flat at base level ───────────────────────────
     [Fact]
     public void T8_TwoPhases_BothStartAtBaseLevel()

@@ -202,16 +202,20 @@ public sealed class Locator
             }
 
             var actualText = string.Empty;
-            var stopwatch = Stopwatch.StartNew();
+
+            // Every retry includes a settle check, so each capture gets what is left of the match
+            // budget — not a fresh settle budget on top of it. A tree that never settles (a clock in
+            // the status bar) otherwise made one match take a multiple of its timeout.
+            var deadline = Deadline.Start(effectiveTimeout);
             while (true)
             {
-                actualText = SnapshotText(effectiveOptions);
+                actualText = SnapshotText(WithBudget(effectiveOptions, deadline.Remaining));
                 if (string.Equals(actualText, baseline, StringComparison.Ordinal))
                 {
                     return;
                 }
 
-                if (stopwatch.Elapsed >= effectiveTimeout)
+                if (deadline.Expired)
                 {
                     break;
                 }
@@ -295,6 +299,23 @@ public sealed class Locator
         var element = ResolveCore(PollInterval);
         return UiaSnapshotRenderer.Render(element, options);
     }
+
+    /// <summary>
+    /// The same options with the poll and settle budgets capped at <paramref name="remaining"/>:
+    /// what a single retry of <see cref="ToMatchUiaSnapshot"/> may spend.
+    /// </summary>
+    private static UiaSnapshotOptions WithBudget(UiaSnapshotOptions options, TimeSpan remaining)
+        => new()
+        {
+            IncludeState = options.IncludeState,
+            ExcludeIds = options.ExcludeIds,
+            SettleDelay = options.SettleDelay,
+            Settle = options.Settle,
+            UpdateBaseline = options.UpdateBaseline,
+            Timeout = remaining,
+            // An explicit settle budget is kept unless the operation has less time left than that.
+            SettleTimeout = options.SettleTimeout is { } settle && settle < remaining ? settle : remaining,
+        };
 
     // ── Actions (each one goes through the actionability gate) ───────────────
 
@@ -553,7 +574,11 @@ public sealed class Locator
         session.EnsureAlive();
 
         var effectiveTimeout = timeout ?? session.DefaultTimeout;
-        var scope = ResolveScope(logScope: logPhase);
+
+        // One budget for the scope chain and this locator's own poll: a chained parent receives what
+        // is left of it, not a fresh full timeout, so "A >> B" ends when the caller's timeout says.
+        var deadline = Deadline.Start(effectiveTimeout);
+        var scope = ResolveScope(deadline, logScope: logPhase);
 
         if (logPhase)
         {
@@ -561,10 +586,9 @@ public sealed class Locator
                 $"waiting for locator({BuildDescription()}) (timeout {effectiveTimeout.TotalMilliseconds:0}ms)");
         }
 
-        var stopwatch = Stopwatch.StartNew();
         var matches = FindMatches(scope);
         var take = _index ?? 0;
-        while (matches.Count <= take && stopwatch.Elapsed < effectiveTimeout)
+        while (matches.Count <= take && !deadline.Expired)
         {
             Thread.Sleep(PollInterval);
             matches = FindMatches(scope);
@@ -650,12 +674,15 @@ public sealed class Locator
     }
 
     /// <summary>The element that scopes the search: the chained scope or the session's main window.</summary>
-    private AutomationElement ResolveScope(bool logScope = true)
+    /// <param name="deadline">The operation's budget; a chained parent is resolved with what is left of it.</param>
+    /// <param name="logScope">True to log which element the search is scoped to.</param>
+    private AutomationElement ResolveScope(Deadline deadline, bool logScope = true)
     {
         if (_parentScope is not null)
         {
-            // Chained: resolve the parent locator first (it is strict on its own level too).
-            var parentElement = _parentScope.ResolveCore(timeout: null);
+            // Chained: resolve the parent locator first (it is strict on its own level too). The
+            // parent shares this operation's budget instead of starting a full timeout of its own.
+            var parentElement = _parentScope.ResolveCore(deadline.Remaining);
             if (logScope)
             {
                 _session.Trace.InternalLog($"scope resolved to {Format(parentElement)}");
@@ -748,7 +775,7 @@ public sealed class Locator
     {
         try
         {
-            AddScopeChildrenDump(ResolveScope(logScope: false));
+            AddScopeChildrenDump(ResolveScope(Deadline.Start(_session.DefaultTimeout), logScope: false));
         }
         catch (Exception)
         {
