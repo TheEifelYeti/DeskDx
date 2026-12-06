@@ -19,6 +19,14 @@ public sealed class McpToolTests
     /// <summary>Controls whose UIA Name is volatile (the enable timer) — the engine's step-6 rule.</summary>
     private static readonly string[] VolatileControls = ["lblStatus", "txtDisabled"];
 
+    /// <summary>
+    /// Baseline exclusions shared with the engine suite: OS-owned chrome (title bar, non-client
+    /// scrollbars, combo dropdown) is locale- and DPI-dependent — "Minimieren" vs "Minimize",
+    /// "Öffnen" vs "Open" on the English CI runner — and is not part of the app's structural contract.
+    /// </summary>
+    private static readonly string[] BaselineExcludes =
+        ["TitleBar", "NonClientVerticalScrollBar", "Öffnen", "Open", .. VolatileControls];
+
     private readonly TestTargetFixture _fixture;
 
     public McpToolTests(TestTargetFixture fixture) => _fixture = fixture;
@@ -156,7 +164,7 @@ public sealed class McpToolTests
         var (tools, sessionId) = Launch();
         try
         {
-            var matched = tools.MatchSnapshot(sessionId, locator: null, MainFormBaseline, excludeIds: VolatileControls);
+            var matched = tools.MatchSnapshot(sessionId, locator: null, MainFormBaseline, excludeIds: BaselineExcludes);
             Assert.False(matched.IsError, matched.Text);
             Assert.Contains("matched=true", matched.Text, StringComparison.Ordinal);
 
@@ -164,7 +172,7 @@ public sealed class McpToolTests
             var cover = tools.Invoke(sessionId, "automationId=\"btnCover\"");
             Assert.False(cover.IsError, cover.Text);
 
-            var mismatch = tools.MatchSnapshot(sessionId, locator: null, MainFormBaseline, excludeIds: VolatileControls);
+            var mismatch = tools.MatchSnapshot(sessionId, locator: null, MainFormBaseline, excludeIds: BaselineExcludes);
             Assert.True(mismatch.IsError, $"expected a mismatch, got:\n{mismatch.Text}");
             Assert.Contains("matched=false", mismatch.Text, StringComparison.Ordinal);
             Assert.Contains("pnlCover", mismatch.Text, StringComparison.Ordinal);
