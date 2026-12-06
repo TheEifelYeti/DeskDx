@@ -1,5 +1,7 @@
 # DeskDx
 
+![CI](https://github.com/TheEifelYeti/DeskDx/actions/workflows/ci.yml/badge.svg?branch=main)
+
 **Playwright-style testing for Windows desktop apps, as a library and an MCP server, built for
 legacy (VB6/MDI) realities.**
 
