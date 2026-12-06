@@ -1,0 +1,56 @@
+# DeskDx editor conventions. Style rules are kept at "suggestion" on purpose: the build runs with
+# -warnaserror, and a style rule promoted to warning would fail the build on taste, not on defects.
+# Formatting guidance only — promote a rule deliberately when the code base already follows it.
+
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{yml,yaml,json,slnx,props,csproj}]
+indent_size = 2
+
+[*.cs]
+# Newline conventions of the code base
+dotnet_style_operator_placement_when_wrapping = beginning_of_line
+dotnet_style_allow_multiple_blank_lines_experimental = false:suggestion
+dotnet_style_allow_statement_immediately_after_block_expression_experimental = false:suggestion
+
+# "var" when the type is apparent
+dotnet_style_var_for_built_in_types = false:suggestion
+dotnet_style_var_when_type_is_apparent = true:suggestion
+dotnet_style_var_elsewhere = true:suggestion
+
+# Fields are "_camelCase", locals and parameters are camelCase
+dotnet_naming_rule.private_fields_underscore.symbols = private_fields
+dotnet_naming_rule.private_fields_underscore.style = underscore_camel
+dotnet_naming_rule.private_fields_underscore.severity = suggestion
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_style.underscore_camel.required_prefix = _
+dotnet_naming_style.underscore_camel.capitalization = camel_case
+
+dotnet_naming_rule.constants_pascal.symbols = constants
+dotnet_naming_rule.constants_pascal.style = pascal
+dotnet_naming_rule.constants_pascal.severity = suggestion
+dotnet_naming_symbols.constants.applicable_kinds = field
+dotnet_naming_symbols.constants.applicable_accessibilities = public, internal, private
+dotnet_naming_symbols.constants.required_modifiers = const
+dotnet_naming_style.pascal.capitalization = pascal_case
+
+# File-scoped namespaces everywhere
+csharp_style_namespace_declarations = file_scoped:suggestion
+csharp_prefer_braces = true:suggestion
+csharp_style_var_when_type_is_apparent = true:suggestion
+
+# No build-breaking style diagnostics; correctness diagnostics keep their defaults
+dotnet_analyzer_diagnostic.category-Style.severity = suggestion
+dotnet_analyzer_diagnostic.category-Formatting.severity = suggestion
+
+[*.{csproj,props,slnx}]
+indent_style = space
+indent_size = 2

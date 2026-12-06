@@ -1,0 +1,15 @@
+<Project>
+
+  <!--
+    Properties every project of the solution shares. Keeping them here is what makes
+    "-warnaserror" and the code-style enforcement true for the test projects and the tools too,
+    not only for the engine: the two used to carry them, the others did not.
+    -->
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+</Project>

@@ -104,7 +104,7 @@ public sealed class StdioTransportTests
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name ?? "Debug";
         var path = Path.Combine(
             TestTargetFixture.RepositoryRoot,
-            "tools", "DeskDx.Mcp", "bin", configuration, "net8.0-windows", "DeskDx.Mcp.exe");
+            "tools", "DeskDx.Mcp", "bin", configuration, "net10.0-windows", "DeskDx.Mcp.exe");
 
         if (!File.Exists(path))
         {

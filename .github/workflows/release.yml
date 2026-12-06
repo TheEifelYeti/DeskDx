@@ -1,0 +1,61 @@
+# Release: a tag "v*" builds the engine package and the MCP server and publishes both as a
+# GitHub Release. Nothing is pushed to nuget.org automatically — a release is a reviewed step.
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# Assets:
+#   DeskDx.<version>.nupkg           the library (dotnet add source <release> / dotnet add package)
+#   DeskDx.Mcp-win-x64.zip           the MCP server, framework-dependent (needs the .NET 10
+#                                    Desktop Runtime on the machine that hosts the agent)
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build (warnings as errors)
+        run: dotnet build DeskDx.slnx -c Release -warnaserror
+
+      - name: Pack library
+        run: dotnet pack src/DeskDx/DeskDx.csproj -c Release --no-build -o artifacts/nuget
+
+      - name: Publish MCP server
+        run: >
+          dotnet publish tools/DeskDx.Mcp/DeskDx.Mcp.csproj -c Release --no-build
+          -r win-x64 --self-contained false -p:PublishSingleFile=true -o artifacts/mcp
+
+      - name: Zip MCP server
+        run: Compress-Archive -Path artifacts/mcp/* -DestinationPath artifacts/DeskDx.Mcp-win-x64.zip
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: deskdx-release
+          path: artifacts/
+          if-no-files-found: error
+
+      - name: GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/nuget/*.nupkg
+            artifacts/DeskDx.Mcp-win-x64.zip
+          generate_release_notes: true

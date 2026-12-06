@@ -34,7 +34,7 @@ public sealed class TestTargetFixture : IDisposable
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name ?? "Debug";
         var path = Path.Combine(
             directory.FullName,
-            "tools", "TestTarget", "bin", configuration, "net8.0-windows", "TestTarget.exe");
+            "tools", "TestTarget", "bin", configuration, "net10.0-windows", "TestTarget.exe");
         if (!File.Exists(path))
         {
             throw new FileNotFoundException(

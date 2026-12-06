@@ -78,7 +78,7 @@ public sealed class TestTargetFixture : IDisposable
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name ?? "Debug";
         var path = Path.Combine(
             RepositoryRoot,
-            "tools", "TestTarget.Mcp", "bin", configuration, "net8.0-windows", PrivateImageName + ".exe");
+            "tools", "TestTarget.Mcp", "bin", configuration, "net10.0-windows", PrivateImageName + ".exe");
 
         if (!File.Exists(path))
         {
