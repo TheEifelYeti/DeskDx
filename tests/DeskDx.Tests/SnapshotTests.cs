@@ -355,7 +355,11 @@ public sealed class SnapshotTests
         using var session = Start();
         var options = new UiaSnapshotOptions
         {
-            ExcludeIds = VolatileControls,
+            // OS-owned chrome (title bar, non-client scrollbars, combo dropdown) is locale- and
+            // DPI-dependent — "Minimieren" vs "Minimize", "Öffnen" vs "Open" — and is not part
+            // of the app's structural contract, so it is excluded wherever the runner's UI
+            // language would otherwise decide the match.
+            ExcludeIds = ["TitleBar", "NonClientVerticalScrollBar", "Öffnen", "Open", .. VolatileControls],
             Timeout = TimeSpan.FromSeconds(2),
         };
 
