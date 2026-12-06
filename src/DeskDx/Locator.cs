@@ -220,7 +220,7 @@ public sealed class Locator
                     break;
                 }
 
-                Thread.Sleep(PollInterval);
+                Polling.Delay(PollInterval, _session.EffectiveCancellation);
             }
 
             var diffLines = LineDiff.Render(LineDiff.ToLines(baseline), LineDiff.ToLines(actualText));
@@ -271,7 +271,7 @@ public sealed class Locator
 
         while (stopwatch.Elapsed < settleTimeout)
         {
-            Thread.Sleep(options.SettleDelay);
+            Polling.Delay(options.SettleDelay, _session.EffectiveCancellation);
 
             var current = CaptureSnapshot(options);
             attempts++;
@@ -442,10 +442,11 @@ public sealed class Locator
         FlaUI.Core.AutomationElements.ComboBoxItem? item = null;
         while (item is null && stopwatch.Elapsed < effectiveTimeout)
         {
+            Polling.ThrowIfCancelled(_session.EffectiveCancellation);
             item = FindComboItem(comboBox, itemLabel);
             if (item is null)
             {
-                Thread.Sleep(50);
+                Polling.Delay(TimeSpan.FromMilliseconds(50), _session.EffectiveCancellation);
             }
         }
 
@@ -588,9 +589,10 @@ public sealed class Locator
 
         var matches = FindMatches(scope);
         var take = _index ?? 0;
+        var cancellationToken = session.EffectiveCancellation;
         while (matches.Count <= take && !deadline.Expired)
         {
-            Thread.Sleep(PollInterval);
+            Polling.Delay(PollInterval, cancellationToken);
             matches = FindMatches(scope);
         }
 

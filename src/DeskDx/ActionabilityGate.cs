@@ -75,7 +75,9 @@ internal sealed class ActionabilityGate
             var delay = BackoffMilliseconds[Math.Min(backoffIndex, BackoffMilliseconds.Length - 1)];
             backoffIndex++;
             var remaining = timeout - stopwatch.Elapsed;
-            Thread.Sleep(TimeSpan.FromMilliseconds(Math.Min(delay, Math.Max(remaining.TotalMilliseconds, 1))));
+            Polling.Delay(
+                TimeSpan.FromMilliseconds(Math.Min(delay, Math.Max(remaining.TotalMilliseconds, 1))),
+                _session.EffectiveCancellation);
         }
     }
 

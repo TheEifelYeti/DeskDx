@@ -44,4 +44,15 @@ public sealed class AppSessionOptions
     /// control-less <c>ThunderRT6Main</c> container rather than the form that carries the UI.
     /// </remarks>
     public string? MainWindowTitle { get; init; }
+
+    /// <summary>
+    /// Cancellation observed by every wait of the session: the launch and attach polls and every
+    /// operation's polling loop. A cancelled wait throws <see cref="OperationCanceledException"/>.
+    /// </summary>
+    /// <remarks>
+    /// This is the session-wide token (a host shutting down, a test run being aborted). A host that
+    /// drives one session call by call — the MCP server — sets a per-call token instead, which takes
+    /// precedence while it is cancellable; see <see cref="AppSession.Cancellation"/>.
+    /// </remarks>
+    public CancellationToken CancellationToken { get; init; }
 }

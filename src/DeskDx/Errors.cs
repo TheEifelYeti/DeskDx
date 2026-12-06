@@ -31,6 +31,19 @@ public sealed class DeskDxTimeoutError : Exception
 }
 
 /// <summary>
+/// Error thrown when the caller cancelled an operation (see <see cref="AppSession.Cancellation"/>).
+/// It is a host-level outcome rather than a failure of the application under test: the host ended
+/// the call, so there is no call log to attach.
+/// </summary>
+public sealed class DeskDxCallCancelledError : Exception
+{
+    public DeskDxCallCancelledError()
+        : base("cancelled: the caller ended the call before the operation finished.")
+    {
+    }
+}
+
+/// <summary>
 /// Error thrown when the session's process already exited and an operation is attempted.
 /// <see cref="Exception.Message"/> contains the exit code and the trace path.
 /// </summary>

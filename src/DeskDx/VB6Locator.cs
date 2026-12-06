@@ -149,7 +149,7 @@ public static class VB6Locator
         var found = find(scope);
         while (found.Count == 0 && stopwatch.Elapsed < timeout)
         {
-            Thread.Sleep(50);
+            Polling.Delay(TimeSpan.FromMilliseconds(50), session.EffectiveCancellation);
             found = find(scope);
         }
 

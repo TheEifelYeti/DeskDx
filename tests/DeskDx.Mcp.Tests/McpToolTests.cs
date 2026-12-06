@@ -356,4 +356,34 @@ public sealed class McpToolTests
 
         return false;
     }
+
+    // ── M7b: a cancelled call ends its poll instead of running to the timeout ─
+    [Fact]
+    public void M7b_Expect_CancelledCall_ReturnsPromptlyAsCancelled()
+    {
+        var (tools, sessionId) = Launch();
+        try
+        {
+            using var cancellation = new CancellationTokenSource();
+            cancellation.CancelAfter(TimeSpan.FromMilliseconds(300));
+
+            var stopwatch = Stopwatch.StartNew();
+            var outcome = tools.Expect(
+                sessionId,
+                "automationId=\"lblStatus\"",
+                "hasText",
+                "wird-nie-erscheinen",
+                timeoutMs: 10_000,
+                cancellationToken: cancellation.Token);
+            stopwatch.Stop();
+
+            Assert.True(outcome.IsError, outcome.Text);
+            Assert.Contains("cancelled", outcome.Text, StringComparison.Ordinal);
+            Assert.True(stopwatch.ElapsedMilliseconds < 5000, $"expect took {stopwatch.ElapsedMilliseconds}ms");
+        }
+        finally
+        {
+            tools.Dispose(sessionId);
+        }
+    }
 }

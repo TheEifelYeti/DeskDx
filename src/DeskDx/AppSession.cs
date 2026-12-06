@@ -40,6 +40,22 @@ public sealed class AppSession : IDisposable
     private DialogWatcher? _dialogWatcher;
     private bool _disposed;
 
+    /// <summary>
+    /// The token every polling loop of this session observes. The per-call token a host sets before
+    /// an operation takes precedence over <see cref="AppSessionOptions.CancellationToken"/> while it
+    /// is cancellable; otherwise the session-wide token applies.
+    /// </summary>
+    /// <remarks>
+    /// A cancelled loop throws <see cref="OperationCanceledException"/> — not a
+    /// <see cref="DeskDxTimeoutError"/>, because the caller ended the wait on purpose and there is
+    /// nothing to diagnose. The host that drives the session call by call (the MCP server) owns the
+    /// per-call token; a library user sets the session-wide one in the options.
+    /// </remarks>
+    internal CancellationToken Cancellation { get; set; }
+
+    internal CancellationToken EffectiveCancellation
+        => Cancellation.CanBeCanceled ? Cancellation : _options.CancellationToken;
+
     private AppSession(
         Application app,
         AutomationBase automation,
@@ -106,20 +122,21 @@ public sealed class AppSession : IDisposable
 
         trace.InternalLog($"launched {exePath} (pid {app.ProcessId})");
 
-        var window = WaitForMainWindow(app, automation, Remaining(stopwatch, timeout));
+        var window = WaitForMainWindow(app, automation, Remaining(stopwatch, timeout), effectiveOptions.CancellationToken);
 
         if (window is null && app.HasExited)
         {
             // App-execution alias (e.g. the Notepad store app on Windows 11): the started process
             // is a stub that immediately hands off to the real application and exits. Adopt the new
             // process with the same image name once it owns a main window.
-            var forkedOwner = WaitForNewWindowedProcess(processName, preexistingProcessIds, Remaining(stopwatch, timeout));
+            var forkedOwner = WaitForNewWindowedProcess(
+                processName, preexistingProcessIds, Remaining(stopwatch, timeout), effectiveOptions.CancellationToken);
             if (forkedOwner is not null)
             {
                 trace.InternalLog($"launched process handed off to {processName} (pid {forkedOwner.Id})");
                 app.Dispose();
                 app = Application.Attach(forkedOwner);
-                window = WaitForMainWindow(app, automation, Remaining(stopwatch, timeout));
+                window = WaitForMainWindow(app, automation, Remaining(stopwatch, timeout), effectiveOptions.CancellationToken);
             }
         }
 
@@ -187,10 +204,11 @@ public sealed class AppSession : IDisposable
         Process? process = null;
         while (process is null && stopwatch.Elapsed < timeout)
         {
+            Polling.ThrowIfCancelled(effectiveOptions.CancellationToken);
             process = FindProcess(name);
             if (process is null)
             {
-                Thread.Sleep(PollInterval);
+                Polling.Delay(PollInterval, effectiveOptions.CancellationToken);
             }
         }
 
@@ -207,7 +225,7 @@ public sealed class AppSession : IDisposable
 
         trace.InternalLog($"attached {name} (pid {process.Id})");
         var app = Application.Attach(process);
-        var window = WaitForMainWindow(app, automation, Remaining(stopwatch, timeout));
+        var window = WaitForMainWindow(app, automation, Remaining(stopwatch, timeout), effectiveOptions.CancellationToken);
         trace.InternalPhase(
             $"waiting for main window of {name} (timeout {timeout.TotalMilliseconds:0}ms)",
             new[] { window is null ? "no main window found" : $"main window found: \"{window.Name}\"" });
@@ -298,13 +316,14 @@ public sealed class AppSession : IDisposable
         // Same settle rule as the locator path: two identical captures in a row, because a VB6
         // MSAA-to-UIA bridge can still be building its tree.
         var settleTimeout = effectiveOptions.SettleTimeout ?? effectiveOptions.Timeout ?? _options.DefaultTimeout;
+        var cancellationToken = EffectiveCancellation;
         var stopwatch = Stopwatch.StartNew();
         var previous = UiaSnapshotRenderer.Render(element, effectiveOptions);
         var attempts = 1;
 
         while (stopwatch.Elapsed < settleTimeout)
         {
-            Thread.Sleep(effectiveOptions.SettleDelay);
+            Polling.Delay(effectiveOptions.SettleDelay, cancellationToken);
             var current = UiaSnapshotRenderer.Render(element, effectiveOptions);
             attempts++;
 
@@ -507,11 +526,16 @@ public sealed class AppSession : IDisposable
     /// Waits for a new process of the given image name that owns a main window and is not part of
     /// <paramref name="knownProcessIds"/>. The caller owns the returned process.
     /// </summary>
-    private static Process? WaitForNewWindowedProcess(string processName, int[] knownProcessIds, TimeSpan timeout)
+    private static Process? WaitForNewWindowedProcess(
+        string processName,
+        int[] knownProcessIds,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
         while (true)
         {
+            Polling.ThrowIfCancelled(cancellationToken);
             Process? match = null;
             foreach (var candidate in Process.GetProcessesByName(processName))
             {
@@ -537,7 +561,7 @@ public sealed class AppSession : IDisposable
                 return null;
             }
 
-            Thread.Sleep(PollInterval);
+            Polling.Delay(PollInterval, cancellationToken);
         }
     }
 
@@ -567,11 +591,16 @@ public sealed class AppSession : IDisposable
         }
     }
 
-    private static Window? WaitForMainWindow(Application app, AutomationBase automation, TimeSpan timeout)
+    private static Window? WaitForMainWindow(
+        Application app,
+        AutomationBase automation,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
         while (true)
         {
+            Polling.ThrowIfCancelled(cancellationToken);
             if (app.HasExited)
             {
                 return null;
@@ -588,7 +617,7 @@ public sealed class AppSession : IDisposable
                 return null;
             }
 
-            Thread.Sleep(PollInterval);
+            Polling.Delay(PollInterval, cancellationToken);
         }
     }
 
@@ -698,9 +727,11 @@ public sealed class AppSession : IDisposable
 
         try
         {
+            var cancellationToken = EffectiveCancellation;
             var stopwatch = Stopwatch.StartNew();
             while (true)
             {
+                Polling.ThrowIfCancelled(cancellationToken);
                 var best = SelectRichestWindow();
                 if (best is { } candidate)
                 {
@@ -717,7 +748,7 @@ public sealed class AppSession : IDisposable
                     break;
                 }
 
-                Thread.Sleep(PollInterval);
+                Polling.Delay(PollInterval, cancellationToken);
             }
 
             throw new DeskDxTimeoutError(
