@@ -126,12 +126,10 @@ public sealed class MainForm : Form
         };
         btnMsgBoxYesNo.Click += (_, _) =>
         {
-            var answer = MessageBox.Show(
-                this,
-                "Wirklich löschen?",
-                "Frage",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question);
+            // App-owned dialog instead of MessageBoxButtons.YesNo: a MessageBox labels its buttons
+            // with the OS UI language ("Yes"/"No" on the English CI runner), which would defeat
+            // the watcher's text-based answers "Ja"/"Nein".
+            var answer = YesNoDialog.Show(this, "Wirklich löschen?", "Frage");
             _statusLabel.Text = answer == DialogResult.Yes ? "Ja geklickt" : "Nein geklickt";
         };
 
