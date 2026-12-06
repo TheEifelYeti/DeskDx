@@ -31,16 +31,24 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Version from tag
+        shell: bash
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
       - name: Build (warnings as errors)
-        run: dotnet build DeskDx.slnx -c Release -warnaserror
+        run: dotnet build DeskDx.slnx -c Release -warnaserror -p:Version=$VERSION
 
       - name: Pack library
-        run: dotnet pack src/DeskDx/DeskDx.csproj -c Release --no-build -o artifacts/nuget
+        run: dotnet pack src/DeskDx/DeskDx.csproj -c Release --no-build -p:Version=$VERSION -o artifacts/nuget
 
+      # The publish restores and builds for win-x64 itself: a solution restore without a runtime
+      # identifier leaves the assets file without a win-x64 target, and publish --no-build then
+      # fails with NETSDK1047.
       - name: Publish MCP server
         run: >
-          dotnet publish tools/DeskDx.Mcp/DeskDx.Mcp.csproj -c Release --no-build
-          -r win-x64 --self-contained false -p:PublishSingleFile=true -o artifacts/mcp
+          dotnet publish tools/DeskDx.Mcp/DeskDx.Mcp.csproj -c Release -warnaserror
+          -r win-x64 --self-contained false -p:PublishSingleFile=true -p:Version=$VERSION
+          -o artifacts/mcp
 
       - name: Zip MCP server
         run: Compress-Archive -Path artifacts/mcp/* -DestinationPath artifacts/DeskDx.Mcp-win-x64.zip
