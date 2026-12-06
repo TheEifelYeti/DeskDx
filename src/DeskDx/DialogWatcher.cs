@@ -216,7 +216,7 @@ internal sealed class DialogWatcher
         {
             // NOT "dialog answered": the trace is evidence, and an unanswered dialog must not be
             // loggable in a form that test assertions can mistake for a successful answer.
-            _trace.InternalDetail($"dialog NOT answered: no button \"{registered ?? "<none>\"}\" found");
+            _trace.InternalDetail($"dialog NOT answered: no button \"{registered ?? "<none>"}\" found");
             return;
         }
 
