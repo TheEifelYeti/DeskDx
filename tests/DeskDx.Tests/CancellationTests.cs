@@ -38,6 +38,36 @@ public sealed class CancellationTests
         Assert.True(stopwatch.ElapsedMilliseconds < 2000, $"attach took {stopwatch.ElapsedMilliseconds}ms");
     }
 
+    /// <summary>
+    /// Regression: the cancellation hit the process search, which threw before the try block of
+    /// the attach — so the trace and the automation the method had already opened were never
+    /// closed and the trace never received its end-of-session markers.
+    /// </summary>
+    [Fact]
+    public void Extra_CancelledAttachDuringProcessSearch_ClosesTheTraceItOpened()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        var traceRoot = CreateTraceRoot();
+
+        Assert.Throws<OperationCanceledException>(() => AppSession.Attach(
+            "DeskDx-No-Such-Process",
+            TimeSpan.FromSeconds(10),
+            new AppSessionOptions
+            {
+                TraceDirectory = traceRoot,
+                CancellationToken = cancellation.Token,
+            }));
+
+        // AutoFlush keeps the trace complete on disk, so the cleanup is observable without
+        // holding the TraceLog: only the attach itself could have written its end markers.
+        var traceFile = Assert.Single(Directory.EnumerateFiles(traceRoot, "trace.jsonl", SearchOption.AllDirectories));
+        var trace = File.ReadAllText(traceFile);
+        Assert.Contains("attach cancelled by the caller", trace, StringComparison.Ordinal);
+        Assert.Contains("session ended (exit n/a)", trace, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Extra_UncancelledSessionToken_BehavesLikeNoToken()
     {

@@ -242,33 +242,36 @@ public sealed class AppSession : IDisposable
         var name = Path.GetFileNameWithoutExtension(processName);
         var stopwatch = Stopwatch.StartNew();
         Process? process = null;
-        while (process is null && stopwatch.Elapsed < timeout)
-        {
-            Polling.ThrowIfCancelled(effectiveOptions.CancellationToken);
-            process = FindProcess(name);
-            if (process is null)
-            {
-                Polling.Delay(PollInterval, effectiveOptions.CancellationToken);
-            }
-        }
-
-        if (process is null)
-        {
-            trace.InternalPhase(
-                $"attaching to process \"{name}\" (timeout {timeout.TotalMilliseconds:0}ms)",
-                new[] { "no matching process found" });
-            trace.InternalPhase("session ended (exit n/a)", Array.Empty<string>());
-            automation.Dispose();
-            trace.Close();
-            throw new DeskDxTimeoutError($"attach to process \"{name}\"", timeout, trace.ToCallLog());
-        }
-
-        trace.InternalLog($"attached {name} (pid {process.Id})");
-
         AppSession? session = null;
 
+        // The try starts before the process search: the search polls the caller's token like
+        // the window wait below, and the automation and the trace exist before either — a
+        // cancellation during the search must release them just like one during the wait.
         try
         {
+            while (process is null && stopwatch.Elapsed < timeout)
+            {
+                Polling.ThrowIfCancelled(effectiveOptions.CancellationToken);
+                process = FindProcess(name);
+                if (process is null)
+                {
+                    Polling.Delay(PollInterval, effectiveOptions.CancellationToken);
+                }
+            }
+
+            if (process is null)
+            {
+                trace.InternalPhase(
+                    $"attaching to process \"{name}\" (timeout {timeout.TotalMilliseconds:0}ms)",
+                    new[] { "no matching process found" });
+                trace.InternalPhase("session ended (exit n/a)", Array.Empty<string>());
+                automation.Dispose();
+                trace.Close();
+                throw new DeskDxTimeoutError($"attach to process \"{name}\"", timeout, trace.ToCallLog());
+            }
+
+            trace.InternalLog($"attached {name} (pid {process.Id})");
+
             var app = Application.Attach(process);
             var window = WaitForMainWindow(app, automation, Remaining(stopwatch, timeout), effectiveOptions.CancellationToken);
             trace.InternalPhase(
@@ -284,12 +287,15 @@ public sealed class AppSession : IDisposable
         }
         catch (OperationCanceledException) when (session is null)
         {
-            // Nothing was started here, but the automation and the trace are open: close them so
-            // a cancelled attach leaves no resources behind.
+            // A cancellation during the process search or the window wait leaves the automation
+            // and the trace this method opened unreleased: no session exists yet that could own
+            // them, so they are closed here. A process that was found but never handed over is
+            // released too — an attach never kills a foreign process.
             trace.InternalPhase(
                 $"attaching to process \"{name}\" (timeout {timeout.TotalMilliseconds:0}ms)",
                 new[] { "attach cancelled by the caller" });
             trace.InternalPhase("session ended (exit n/a)", Array.Empty<string>());
+            process?.Dispose();
             automation.Dispose();
             trace.Close();
 
