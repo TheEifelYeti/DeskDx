@@ -35,11 +35,15 @@ jobs:
         shell: bash
         run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
+      # "Version from tag" writes VERSION through GITHUB_ENV: an environment variable. The
+      # steps below run in pwsh (the Windows default shell), where $VERSION is an undefined
+      # PowerShell variable that expands to the empty string — dotnet then fails with
+      # MSB4044 (GetAssemblyVersion without NuGetVersion). The env var is $env:VERSION.
       - name: Build (warnings as errors)
-        run: dotnet build DeskDx.slnx -c Release -warnaserror -p:Version=$VERSION
+        run: dotnet build DeskDx.slnx -c Release -warnaserror -p:Version=$env:VERSION
 
       - name: Pack library
-        run: dotnet pack src/DeskDx/DeskDx.csproj -c Release --no-build -p:Version=$VERSION -o artifacts/nuget
+        run: dotnet pack src/DeskDx/DeskDx.csproj -c Release --no-build -p:Version=$env:VERSION -o artifacts/nuget
 
       # The publish restores and builds for win-x64 itself: a solution restore without a runtime
       # identifier leaves the assets file without a win-x64 target, and publish --no-build then
@@ -47,7 +51,7 @@ jobs:
       - name: Publish MCP server
         run: >
           dotnet publish tools/DeskDx.Mcp/DeskDx.Mcp.csproj -c Release -warnaserror
-          -r win-x64 --self-contained false -p:PublishSingleFile=true -p:Version=$VERSION
+          -r win-x64 --self-contained false -p:PublishSingleFile=true -p:Version=$env:VERSION
           -o artifacts/mcp
 
       - name: Zip MCP server
