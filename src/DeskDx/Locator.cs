@@ -220,7 +220,11 @@ public sealed class Locator
                     break;
                 }
 
-                Polling.Delay(PollInterval, _session.EffectiveCancellation);
+                // The retry wait shares the match budget: with less than one poll interval
+                // left, the shortened wait ends the round at the deadline instead of starting
+                // another round up to 50 ms after it.
+                var wait = deadline.Remaining;
+                Polling.Delay(wait < PollInterval ? wait : PollInterval, _session.EffectiveCancellation);
             }
 
             var diffLines = LineDiff.Render(LineDiff.ToLines(baseline), LineDiff.ToLines(actualText));
@@ -305,9 +309,11 @@ public sealed class Locator
     private string CaptureSnapshot(UiaSnapshotOptions options, Deadline? budget = null)
     {
         // The re-resolution before a capture shares the operation's budget: a chained locator
-        // must not start a fresh poll budget on every retry of a snapshot match.
+        // must not start a fresh poll budget on every retry of a snapshot match — and not after
+        // the budget has expired either. ResolveCore with a zero budget still resolves once
+        // (best effort, no polling), so an expired deadline ends the round immediately.
         var remaining = budget is { } deadline ? deadline.Remaining : PollInterval;
-        var element = ResolveCore(remaining > PollInterval ? remaining : PollInterval);
+        var element = ResolveCore(remaining);
         return UiaSnapshotRenderer.Render(element, options);
     }
 
