@@ -178,14 +178,20 @@ public sealed class TraceLog
     }
 
     /// <summary>Formatted call log (for timeout/crash error attachments).</summary>
-    public IReadOnlyList<string> ToCallLog()
+    /// <param name="lastLines">
+    /// Only the trailing lines, for a reader that shows the tail of a long session. The events
+    /// before it are not formatted at all, so the cost does not grow with the session's length.
+    /// </param>
+    public IReadOnlyList<string> ToCallLog(int? lastLines = null)
     {
         lock (_gate)
         {
-            var lines = new string[_events.Count];
-            for (var i = 0; i < _events.Count; i++)
+            var total = _events.Count;
+            var start = lastLines is > 0 && lastLines.Value < total ? total - lastLines.Value : 0;
+            var lines = new string[total - start];
+            for (var i = start; i < total; i++)
             {
-                lines[i] = FormatLine(_events[i]);
+                lines[i - start] = FormatLine(_events[i]);
             }
 
             return lines;

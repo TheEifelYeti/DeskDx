@@ -1,0 +1,17 @@
+# Weekly dependency updates for the NuGet packages and the GitHub Actions the workflows use.
+# Each update arrives as its own PR, where the Windows CI run is the test: the UIA suites are the
+# regression gate for a FlaUI or MCP SDK bump.
+
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

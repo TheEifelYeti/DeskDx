@@ -57,8 +57,13 @@ internal static class McpHost
             .WithStdioServerTransport()
             .WithListToolsHandler((request, cancellationToken) => ValueTask.FromResult(
                 new ListToolsResult { Tools = ToolCatalog.Define() }))
-            .WithCallToolHandler((request, cancellationToken) => ValueTask.FromResult(
-                CallTool(tools, request)));
+            // A tool call drives a desktop application and blocks for seconds (a gate, a poll, a
+            // settle check). Running it on the transport's dispatch thread would block every other
+            // request — including the ui_dispose that is meant to end a stuck session — so the call
+            // runs on the thread pool and the request's cancellation token travels into the engine:
+            // a cancelled call stops its polling loop instead of running until its timeout.
+            .WithCallToolHandler((request, cancellationToken) => new ValueTask<CallToolResult>(
+                Task.Run(() => CallTool(tools, request, cancellationToken))));
 
         using var host = builder.Build();
         await host.RunAsync().ConfigureAwait(false);
@@ -66,7 +71,10 @@ internal static class McpHost
     }
 
     /// <summary>Dispatches a tool call to <see cref="DeskDxTools"/> by name.</summary>
-    private static CallToolResult CallTool(DeskDxTools tools, RequestContext<CallToolRequestParams> request)
+    private static CallToolResult CallTool(
+        DeskDxTools tools,
+        RequestContext<CallToolRequestParams> request,
+        CancellationToken cancellationToken)
     {
         var name = request.Params?.Name ?? string.Empty;
         var arguments = request.Params?.Arguments;
@@ -78,50 +86,52 @@ internal static class McpHost
                 RequiredString(arguments, "exePath"),
                 OptionalString(arguments, "args"),
                 OptionalInt(arguments, "startupTimeoutMs"),
-                OptionalString(arguments, "expectWindowTitle")),
-            "ui_attach" => tools.Attach(RequiredString(arguments, "processName")),
-            "ui_dispose" => tools.Dispose(RequireSessionId(arguments)),
+                OptionalString(arguments, "expectWindowTitle"), cancellationToken),
+            "ui_attach" => tools.Attach(
+                RequiredString(arguments, "processName"),
+                OptionalString(arguments, "expectWindowTitle"), cancellationToken),
+            "ui_dispose" => tools.Dispose(RequireSessionId(arguments), cancellationToken),
 
             // Observation
             "ui_snapshot" => tools.Snapshot(
                 RequireSessionId(arguments),
                 OptionalString(arguments, "locator"),
                 OptionalBool(arguments, "includeState"),
-                OptionalStringArray(arguments, "excludeIds")),
+                OptionalStringArray(arguments, "excludeIds"), cancellationToken),
             "ui_match_snapshot" => tools.MatchSnapshot(
                 RequireSessionId(arguments),
                 OptionalString(arguments, "locator"),
                 RequiredString(arguments, "baselineName"),
                 OptionalBool(arguments, "update"),
-                OptionalStringArray(arguments, "excludeIds")),
-            "ui_get_trace" => tools.GetTrace(RequireSessionId(arguments), OptionalInt(arguments, "lastLines")),
+                OptionalStringArray(arguments, "excludeIds"), cancellationToken),
+            "ui_get_trace" => tools.GetTrace(RequireSessionId(arguments), OptionalInt(arguments, "lastLines"), cancellationToken),
 
             // Actions
             "ui_click" => tools.Click(
                 RequireSessionId(arguments),
                 RequiredString(arguments, "locator"),
                 OptionalBool(arguments, "force"),
-                OptionalInt(arguments, "timeoutMs")),
+                OptionalInt(arguments, "timeoutMs"), cancellationToken),
             "ui_fill" => tools.Fill(
                 RequireSessionId(arguments),
                 RequiredString(arguments, "locator"),
                 RequiredString(arguments, "text"),
-                OptionalInt(arguments, "timeoutMs")),
+                OptionalInt(arguments, "timeoutMs"), cancellationToken),
             "ui_select" => tools.Select(
                 RequireSessionId(arguments),
                 RequiredString(arguments, "locator"),
                 RequiredString(arguments, "item"),
-                OptionalInt(arguments, "timeoutMs")),
+                OptionalInt(arguments, "timeoutMs"), cancellationToken),
             "ui_invoke" => tools.Invoke(
                 RequireSessionId(arguments),
                 RequiredString(arguments, "locator"),
-                OptionalInt(arguments, "timeoutMs")),
+                OptionalInt(arguments, "timeoutMs"), cancellationToken),
             "ui_expect" => tools.Expect(
                 RequireSessionId(arguments),
                 RequiredString(arguments, "locator"),
                 RequiredString(arguments, "assertion"),
                 OptionalString(arguments, "expected"),
-                OptionalInt(arguments, "timeoutMs")),
+                OptionalInt(arguments, "timeoutMs"), cancellationToken),
 
             _ => ToolOutcome.Error(
                 $"unknown tool \"{name}\"; available: ui_launch, ui_attach, ui_dispose, ui_snapshot, "

@@ -27,7 +27,7 @@ namespace DeskDx.Mcp.Tests;
 public sealed class TestTargetFixture : IDisposable
 {
     /// <summary>Process/image name of this fixture's private copy of the test target.</summary>
-    private const string PrivateImageName = "TestTargetMcp";
+    internal const string PrivateImageName = "TestTargetMcp";
 
     public TestTargetFixture()
     {
@@ -78,7 +78,7 @@ public sealed class TestTargetFixture : IDisposable
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name ?? "Debug";
         var path = Path.Combine(
             RepositoryRoot,
-            "tools", "TestTarget.Mcp", "bin", configuration, "net8.0-windows", PrivateImageName + ".exe");
+            "tools", "TestTarget.Mcp", "bin", configuration, "net10.0-windows", PrivateImageName + ".exe");
 
         if (!File.Exists(path))
         {

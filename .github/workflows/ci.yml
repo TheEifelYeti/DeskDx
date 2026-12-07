@@ -33,7 +33,6 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-          dotnet-version: '8.0.x'
 
       - name: Show .NET SDK and runtimes
         run: dotnet --info
@@ -52,15 +51,21 @@ jobs:
           dotnet build tools/TestTarget.Mcp/TestTarget.Mcp.csproj -c Debug --no-restore
 
       - name: Test — engine (N, T, G, E, D, S)
-        run: dotnet test tests/DeskDx.Tests/DeskDx.Tests.csproj -c Debug --no-build --logger "trx;LogFileName=engine.trx"
+        run: >
+          dotnet test tests/DeskDx.Tests/DeskDx.Tests.csproj -c Debug --no-build
+          --collect:"XPlat Code Coverage" --logger "trx;LogFileName=engine.trx"
 
       - name: Test — MCP server (M1–M8)
-        run: dotnet test tests/DeskDx.Mcp.Tests/DeskDx.Mcp.Tests.csproj -c Debug --no-build --logger "trx;LogFileName=mcp.trx"
+        run: >
+          dotnet test tests/DeskDx.Mcp.Tests/DeskDx.Mcp.Tests.csproj -c Debug --no-build
+          --collect:"XPlat Code Coverage" --logger "trx;LogFileName=mcp.trx"
 
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-results
-          path: '**/TestResults/*.trx'
+          path: |
+            **/TestResults/*.trx
+            **/TestResults/**/coverage.cobertura.xml
           if-no-files-found: ignore

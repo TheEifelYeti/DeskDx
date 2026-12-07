@@ -89,7 +89,7 @@ handle — locators are the identification, and the snapshot teaches them.
 | Tool | Purpose |
 |---|---|
 | `ui_launch` | Start an app and open a session; returns `sessionId`, main window and trace path |
-| `ui_attach` | Attach to a running process (never killed by the session) |
+| `ui_attach` | Attach to a running process (never killed by the session); `expectWindowTitle` selects the window when the process owns several |
 | `ui_dispose` | End a session |
 | `ui_snapshot` | Canonical UIA tree as text — how the agent discovers what to address |
 | `ui_match_snapshot` | Compare against a committed baseline, get the unified diff on mismatch |
@@ -112,6 +112,11 @@ name="Gruppe A" >> name="GruppenKnopf"            # chain: scope the search to a
 
 Failures are structured (`isError: true` plus the DeskDx error text and call log): a gate failure names
 the failing check and dumps the element state, so the agent can diagnose instead of retrying blindly.
+
+**Cancellation.** A tool call that the host cancels ends its polling loop at once and reports
+`cancelled` instead of running until its timeout; the next call on the session can start right away.
+In the library the same token is `AppSessionOptions.CancellationToken` (a cancelled wait throws
+`OperationCanceledException`).
 
 ### The agent story: verify a form after a migration module
 
@@ -182,20 +187,29 @@ src/DeskDx/                  the engine (library)
 tools/TestTarget/          a deterministic WinForms test vehicle
 tools/TestTarget.Mcp/      the same form under a separate image name (parallel test suites)
 tools/DeskDx.Mcp/            the MCP server (stdio)
+tools/DeskDx.Evidence/       archives a trace directory as the evidence of a characterization run
 tools/DeskDx.Dogfood/        characterization run against PhotoDemon (VB6)
 tools/DeskDx.Mcp.Demo/       the agent-story script, transcript as evidence
 tests/DeskDx.Tests/          engine acceptance tests (N, T, G, E, D, S)
 tests/DeskDx.Mcp.Tests/      MCP acceptance tests (M1–M8)
 ```
 
-Build and test on Windows with the .NET 10 SDK (selected by `global.json`) and
-the .NET 8 Desktop Runtime. The solution uses `.slnx`; the projects still
-target `net8.0-windows`.
+Build and test on Windows with the .NET 10 SDK (selected by `global.json`), which brings the
+.NET 10 Desktop Runtime the WinForms test target needs. The solution uses `.slnx`; the projects
+target `net10.0-windows`. (.NET 8 reached end of support on 2026-11-10.)
 
 ```
 dotnet build DeskDx.slnx -warnaserror
 dotnet test DeskDx.slnx --no-build
 ```
+
+## Releases
+
+Pushing a tag (`git tag v0.2.0 && git push origin v0.2.0`) runs the release workflow and publishes a
+GitHub Release with two assets: `DeskDx.<version>.nupkg` (the library) and `DeskDx.Mcp-win-x64.zip`
+(the MCP server, framework-dependent — the machine hosting the agent needs the .NET 10 Desktop
+Runtime). Publishing to nuget.org is a deliberate manual step afterwards; the CI run on the tag is
+the gate.
 
 ## License
 

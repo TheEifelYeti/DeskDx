@@ -18,6 +18,21 @@ public sealed class TestTargetFixture : IDisposable
 
     public void Dispose() => KillAllTestTargets();
 
+    /// <summary>
+    /// Waits until no process of the test target is left and then asserts it: a launch or attach that
+    /// fails after the process started must not leave the process behind.
+    /// </summary>
+    internal static void AssertNoProcessLeft(string processName)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline && Process.GetProcessesByName(processName).Length > 0)
+        {
+            Thread.Sleep(100);
+        }
+
+        Assert.Empty(Process.GetProcessesByName(processName));
+    }
+
     private static string ResolveExecutablePath()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -34,7 +49,7 @@ public sealed class TestTargetFixture : IDisposable
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name ?? "Debug";
         var path = Path.Combine(
             directory.FullName,
-            "tools", "TestTarget", "bin", configuration, "net8.0-windows", "TestTarget.exe");
+            "tools", "TestTarget", "bin", configuration, "net10.0-windows", "TestTarget.exe");
         if (!File.Exists(path))
         {
             throw new FileNotFoundException(

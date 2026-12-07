@@ -1,0 +1,73 @@
+# Release: a tag "v*" builds the engine package and the MCP server and publishes both as a
+# GitHub Release. Nothing is pushed to nuget.org automatically — a release is a reviewed step.
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# Assets:
+#   DeskDx.<version>.nupkg           the library (dotnet add source <release> / dotnet add package)
+#   DeskDx.Mcp-win-x64.zip           the MCP server, framework-dependent (needs the .NET 10
+#                                    Desktop Runtime on the machine that hosts the agent)
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Version from tag
+        shell: bash
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      # "Version from tag" writes VERSION through GITHUB_ENV: an environment variable. The
+      # steps below run in pwsh (the Windows default shell), where $VERSION is an undefined
+      # PowerShell variable that expands to the empty string — dotnet then fails with
+      # MSB4044 (GetAssemblyVersion without NuGetVersion). The env var is $env:VERSION.
+      - name: Build (warnings as errors)
+        run: dotnet build DeskDx.slnx -c Release -warnaserror -p:Version=$env:VERSION
+
+      - name: Pack library
+        run: dotnet pack src/DeskDx/DeskDx.csproj -c Release --no-build -p:Version=$env:VERSION -o artifacts/nuget
+
+      # The publish restores and builds for win-x64 itself: a solution restore without a runtime
+      # identifier leaves the assets file without a win-x64 target, and publish --no-build then
+      # fails with NETSDK1047.
+      - name: Publish MCP server
+        run: >
+          dotnet publish tools/DeskDx.Mcp/DeskDx.Mcp.csproj -c Release -warnaserror
+          -r win-x64 --self-contained false -p:PublishSingleFile=true -p:Version=$env:VERSION
+          -o artifacts/mcp
+
+      - name: Zip MCP server
+        run: Compress-Archive -Path artifacts/mcp/* -DestinationPath artifacts/DeskDx.Mcp-win-x64.zip
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: deskdx-release
+          path: artifacts/
+          if-no-files-found: error
+
+      - name: GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/nuget/*.nupkg
+            artifacts/DeskDx.Mcp-win-x64.zip
+          generate_release_notes: true

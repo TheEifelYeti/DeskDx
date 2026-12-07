@@ -10,9 +10,10 @@ namespace DeskDx;
 /// module changed about a form.
 /// </para>
 /// <para>
-/// A baseline is never created silently. It is only written when the
-/// <c>DESKDX_SNAPSHOT_UPDATE</c> environment variable is set to <c>1</c> — a self-generated baseline is
-/// a step to review, not something that happens on its own.
+/// A baseline is never created silently. It is only written when the caller asks for it —
+/// <see cref="UiaSnapshotOptions.UpdateBaseline"/>, or the <c>DESKDX_SNAPSHOT_UPDATE</c> environment
+/// variable set to <c>1</c> as the fallback for callers that cannot pass options — a
+/// self-generated baseline is a step to review, not something that happens on its own.
 /// </para>
 /// </remarks>
 internal static class SnapshotStore
@@ -30,12 +31,19 @@ internal static class SnapshotStore
     /// </summary>
     internal static string BaseDirectory { get; set; } = Environment.CurrentDirectory;
 
-    /// <summary>True when the update mode is active (baselines are written instead of compared).</summary>
-    internal static bool IsUpdateMode
-        => string.Equals(
-            Environment.GetEnvironmentVariable(UpdateEnvironmentVariable),
-            "1",
-            StringComparison.Ordinal);
+    /// <summary>
+    /// True when baselines are to be written instead of compared. An explicit request —
+    /// <c>true</c> or <c>false</c> — decides alone; only when the caller made none (<c>null</c>)
+    /// does the process-wide fallback variable apply. The request is an argument on purpose: an
+    /// environment variable is shared by every session of the process and would turn another
+    /// session's comparison into an overwrite.
+    /// </summary>
+    internal static bool IsUpdateMode(bool? requested = null)
+        => requested
+           ?? string.Equals(
+                Environment.GetEnvironmentVariable(UpdateEnvironmentVariable),
+                "1",
+                StringComparison.Ordinal);
 
     /// <summary>The directory the baselines live in.</summary>
     internal static string SnapshotDirectory => Path.Combine(BaseDirectory, SnapshotDirectoryName);

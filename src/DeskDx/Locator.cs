@@ -151,9 +151,11 @@ public sealed class Locator
     /// polling until they match or the timeout elapses.
     /// </summary>
     /// <remarks>
-    /// A missing baseline fails with a hint; it is only created when <c>DESKDX_SNAPSHOT_UPDATE=1</c> is
-    /// set. A mismatch writes <c>.actual.txt</c> and <c>.diff</c> into
-    /// <c>snapshots/__mismatches__/</c> and throws a <see cref="DeskDxExpectError"/> carrying the diff.
+    /// A missing baseline fails with a hint; it is only created when
+    /// <see cref="UiaSnapshotOptions.UpdateBaseline"/> is set (the MCP server's <c>update</c>
+    /// argument) or <c>DESKDX_SNAPSHOT_UPDATE=1</c> is set in the environment. A mismatch writes
+    /// <c>.actual.txt</c> and <c>.diff</c> into <c>snapshots/__mismatches__/</c> and throws a
+    /// <see cref="DeskDxExpectError"/> carrying the diff.
     /// </remarks>
     public void ToMatchUiaSnapshot(string baselineName, UiaSnapshotOptions? options = null)
     {
@@ -168,7 +170,11 @@ public sealed class Locator
         try
         {
             // Update mode writes the baseline and passes — never a silent create without the flag.
-            if (SnapshotStore.IsUpdateMode)
+            // The flag is per call; the environment variable only remains as the fallback for
+            // callers that cannot pass options (a test run, a shell). A process-wide variable must
+            // never decide what one session writes: another session's comparison would run in
+            // update mode and overwrite its own baseline.
+            if (SnapshotStore.IsUpdateMode(effectiveOptions.UpdateBaseline))
             {
                 SnapshotStore.WriteBaseline(baselineName, SnapshotText(effectiveOptions));
                 return;
@@ -189,28 +195,46 @@ public sealed class Locator
                     effectiveTimeout,
                     [
                         $"baseline missing: {SnapshotStore.BaselinePath(baselineName)}"
-                        + $" — set {SnapshotStore.UpdateEnvironmentVariable}=1 to create",
+                        + $" — pass update=true (UiaSnapshotOptions.UpdateBaseline) or set {SnapshotStore.UpdateEnvironmentVariable}=1 to create",
                         $"actual:   {SnapshotStore.MismatchActualPath(baselineName)}",
                     ],
                     $"\"{baselineName}\"");
             }
 
             var actualText = string.Empty;
-            var stopwatch = Stopwatch.StartNew();
+
+            // Every retry includes a settle check, so each capture gets what is left of the match
+            // budget — not a fresh settle budget on top of it. A tree that never settles (a clock in
+            // the status bar) otherwise made one match take a multiple of its timeout.
+            var deadline = Deadline.Start(effectiveTimeout);
             while (true)
             {
-                actualText = SnapshotText(effectiveOptions);
+                actualText = SnapshotText(WithBudget(effectiveOptions, deadline.Remaining), deadline);
                 if (string.Equals(actualText, baseline, StringComparison.Ordinal))
                 {
                     return;
                 }
 
-                if (stopwatch.Elapsed >= effectiveTimeout)
+                if (deadline.Expired)
                 {
                     break;
                 }
 
-                Thread.Sleep(PollInterval);
+                // The retry wait shares the match budget: with less than one poll interval
+                // left, the shortened wait ends the round at the deadline instead of starting
+                // another round up to 50 ms after it.
+                var wait = deadline.Remaining;
+                Polling.Delay(wait < PollInterval ? wait : PollInterval, _session.EffectiveCancellation);
+
+                // Re-checked after the wait, before any further capture: a wait that consumed
+                // the rest of the budget ends the match here. A capture with a zero budget
+                // still performs one UIA search, and on an element that vanished meanwhile
+                // its locator error would displace the snapshot diff this method reports.
+                // The first capture above stays untouched — Timeout=0 still compares once.
+                if (deadline.Expired)
+                {
+                    break;
+                }
             }
 
             var diffLines = LineDiff.Render(LineDiff.ToLines(baseline), LineDiff.ToLines(actualText));
@@ -247,23 +271,31 @@ public sealed class Locator
     /// a snapshot, and a possibly unstable snapshot is more useful than a timeout — but the retry is
     /// recorded so a report can show it happened.
     /// </remarks>
-    private string SnapshotText(UiaSnapshotOptions options)
+    private string SnapshotText(UiaSnapshotOptions options, Deadline? budget = null)
     {
         if (!options.Settle)
         {
-            return CaptureSnapshot(options);
+            return CaptureSnapshot(options, budget);
         }
 
         var settleTimeout = options.SettleTimeout ?? options.Timeout ?? _session.DefaultTimeout;
-        var stopwatch = Stopwatch.StartNew();
-        var previous = CaptureSnapshot(options);
+        var settle = Deadline.Start(settleTimeout);
+        var cancellationToken = _session.EffectiveCancellation;
+        var previous = CaptureSnapshot(options, budget);
         var attempts = 1;
 
-        while (stopwatch.Elapsed < settleTimeout)
+        while (!settle.Expired)
         {
-            Thread.Sleep(options.SettleDelay);
+            // Never wait past the budget: with less than one settle delay left, the wait is
+            // shortened and the check ends with the last capture instead of a further round.
+            var remaining = settle.Remaining;
+            Polling.Delay(remaining < options.SettleDelay ? remaining : options.SettleDelay, cancellationToken);
+            if (settle.Expired)
+            {
+                break;
+            }
 
-            var current = CaptureSnapshot(options);
+            var current = CaptureSnapshot(options, budget);
             attempts++;
 
             if (string.Equals(previous, current, StringComparison.Ordinal))
@@ -284,11 +316,33 @@ public sealed class Locator
         return previous;
     }
 
-    private string CaptureSnapshot(UiaSnapshotOptions options)
+    private string CaptureSnapshot(UiaSnapshotOptions options, Deadline? budget = null)
     {
-        var element = ResolveCore(PollInterval);
+        // The re-resolution before a capture shares the operation's budget: a chained locator
+        // must not start a fresh poll budget on every retry of a snapshot match — and not after
+        // the budget has expired either. ResolveCore with a zero budget still resolves once
+        // (best effort, no polling), so an expired deadline ends the round immediately.
+        var remaining = budget is { } deadline ? deadline.Remaining : PollInterval;
+        var element = ResolveCore(remaining);
         return UiaSnapshotRenderer.Render(element, options);
     }
+
+    /// <summary>
+    /// The same options with the poll and settle budgets capped at <paramref name="remaining"/>:
+    /// what a single retry of <see cref="ToMatchUiaSnapshot"/> may spend.
+    /// </summary>
+    private static UiaSnapshotOptions WithBudget(UiaSnapshotOptions options, TimeSpan remaining)
+        => new()
+        {
+            IncludeState = options.IncludeState,
+            ExcludeIds = options.ExcludeIds,
+            SettleDelay = options.SettleDelay,
+            Settle = options.Settle,
+            UpdateBaseline = options.UpdateBaseline,
+            Timeout = remaining,
+            // An explicit settle budget is kept unless the operation has less time left than that.
+            SettleTimeout = options.SettleTimeout is { } settle && settle < remaining ? settle : remaining,
+        };
 
     // ── Actions (each one goes through the actionability gate) ───────────────
 
@@ -415,10 +469,11 @@ public sealed class Locator
         FlaUI.Core.AutomationElements.ComboBoxItem? item = null;
         while (item is null && stopwatch.Elapsed < effectiveTimeout)
         {
+            Polling.ThrowIfCancelled(_session.EffectiveCancellation);
             item = FindComboItem(comboBox, itemLabel);
             if (item is null)
             {
-                Thread.Sleep(50);
+                Polling.Delay(TimeSpan.FromMilliseconds(50), _session.EffectiveCancellation);
             }
         }
 
@@ -547,7 +602,11 @@ public sealed class Locator
         session.EnsureAlive();
 
         var effectiveTimeout = timeout ?? session.DefaultTimeout;
-        var scope = ResolveScope(logScope: logPhase);
+
+        // One budget for the scope chain and this locator's own poll: a chained parent receives what
+        // is left of it, not a fresh full timeout, so "A >> B" ends when the caller's timeout says.
+        var deadline = Deadline.Start(effectiveTimeout);
+        var scope = ResolveScope(deadline, logScope: logPhase);
 
         if (logPhase)
         {
@@ -555,12 +614,12 @@ public sealed class Locator
                 $"waiting for locator({BuildDescription()}) (timeout {effectiveTimeout.TotalMilliseconds:0}ms)");
         }
 
-        var stopwatch = Stopwatch.StartNew();
         var matches = FindMatches(scope);
         var take = _index ?? 0;
-        while (matches.Count <= take && stopwatch.Elapsed < effectiveTimeout)
+        var cancellationToken = session.EffectiveCancellation;
+        while (matches.Count <= take && !deadline.Expired)
         {
-            Thread.Sleep(PollInterval);
+            Polling.Delay(PollInterval, cancellationToken);
             matches = FindMatches(scope);
         }
 
@@ -644,12 +703,15 @@ public sealed class Locator
     }
 
     /// <summary>The element that scopes the search: the chained scope or the session's main window.</summary>
-    private AutomationElement ResolveScope(bool logScope = true)
+    /// <param name="deadline">The operation's budget; a chained parent is resolved with what is left of it.</param>
+    /// <param name="logScope">True to log which element the search is scoped to.</param>
+    private AutomationElement ResolveScope(Deadline deadline, bool logScope = true)
     {
         if (_parentScope is not null)
         {
-            // Chained: resolve the parent locator first (it is strict on its own level too).
-            var parentElement = _parentScope.ResolveCore(timeout: null);
+            // Chained: resolve the parent locator first (it is strict on its own level too). The
+            // parent shares this operation's budget instead of starting a full timeout of its own.
+            var parentElement = _parentScope.ResolveCore(deadline.Remaining);
             if (logScope)
             {
                 _session.Trace.InternalLog($"scope resolved to {Format(parentElement)}");
@@ -742,7 +804,7 @@ public sealed class Locator
     {
         try
         {
-            AddScopeChildrenDump(ResolveScope(logScope: false));
+            AddScopeChildrenDump(ResolveScope(Deadline.Start(_session.DefaultTimeout), logScope: false));
         }
         catch (Exception)
         {

@@ -153,7 +153,7 @@ public sealed class LocatorAssertions
                 break;
             }
 
-            Thread.Sleep(PollInterval);
+            Polling.Delay(PollInterval, _locator.Session.EffectiveCancellation);
         }
 
         if (!succeeded)
@@ -225,7 +225,7 @@ public sealed class LocatorAssertions
                 break;
             }
 
-            Thread.Sleep(PollInterval);
+            Polling.Delay(PollInterval, _locator.Session.EffectiveCancellation);
         }
 
         if (!succeeded)
