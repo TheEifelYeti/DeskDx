@@ -225,6 +225,16 @@ public sealed class Locator
                 // another round up to 50 ms after it.
                 var wait = deadline.Remaining;
                 Polling.Delay(wait < PollInterval ? wait : PollInterval, _session.EffectiveCancellation);
+
+                // Re-checked after the wait, before any further capture: a wait that consumed
+                // the rest of the budget ends the match here. A capture with a zero budget
+                // still performs one UIA search, and on an element that vanished meanwhile
+                // its locator error would displace the snapshot diff this method reports.
+                // The first capture above stays untouched — Timeout=0 still compares once.
+                if (deadline.Expired)
+                {
+                    break;
+                }
             }
 
             var diffLines = LineDiff.Render(LineDiff.ToLines(baseline), LineDiff.ToLines(actualText));
